@@ -399,7 +399,7 @@ const STANDINGS_COLS = [
 ];
 
 // Full table. `lines` maps a row index to the divider drawn above it.
-function StandingsTable({ title, accent, entries, rankOf, lines = {}, note }) {
+function StandingsTable({ title, accent, entries, rankOf, lines = {}, note, onTeamClick }) {
   return (
     <div style={{ ...S.card, marginBottom: 14 }}>
       <TableTitle title={title} accent={accent} note={note} />
@@ -414,7 +414,7 @@ function StandingsTable({ title, accent, entries, rankOf, lines = {}, note }) {
           </thead>
           <tbody>
             {entries.map((e, i) => (
-              <tr key={e.team.id} {...rowHover} style={{ borderTop: lines[i] ?? `1px solid ${LINE}` }}>
+              <tr key={e.team.id} {...rowHover} onClick={() => onTeamClick?.(e.team.id)} style={{ borderTop: lines[i] ?? `1px solid ${LINE}`, cursor: onTeamClick ? 'pointer' : 'default' }}>
                 <td style={{ ...S.td, color: 'var(--text4)' }}>{rankOf ? rankOf(e, i) : i + 1}</td>
                 <td style={{ ...S.td, textAlign: 'left', fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
@@ -436,7 +436,7 @@ function StandingsTable({ title, accent, entries, rankOf, lines = {}, note }) {
   );
 }
 
-function StandingsPage({ standings }) {
+function StandingsPage({ standings, onTeamClick }) {
   const [view, setView] = useState('conference');
   if (!standings) return <p style={S.empty}>Loading standings...</p>;
   // Top 6 are in; 7-10 go to the play-in.
@@ -450,7 +450,7 @@ function StandingsPage({ standings }) {
       {view === 'conference' && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 620px), 1fr))', gap: 14 }}>
           {CONFERENCES.map((conf, ci) => (
-            <StandingsTable key={conf.short} title={conf.name} accent={ci === 0 ? ACCENT : BRAND} entries={confEntries(standings, conf.short)} lines={confLines}
+            <StandingsTable key={conf.short} title={conf.name} accent={ci === 0 ? ACCENT : BRAND} entries={confEntries(standings, conf.short)} lines={confLines} onTeamClick={onTeamClick}
               rankOf={(e, i) => statOf(e, 'playoffseed')?.displayValue ?? i + 1} />
           ))}
         </div>
@@ -460,26 +460,26 @@ function StandingsPage({ standings }) {
           <SubTitle>{conf.name}</SubTitle>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 620px), 1fr))', gap: 14 }}>
             {conf.divisions.map(div => (
-              <StandingsTable key={div} title={div} accent={ci === 0 ? ACCENT : BRAND}
+              <StandingsTable key={div} title={div} accent={ci === 0 ? ACCENT : BRAND} onTeamClick={onTeamClick}
                 entries={confEntries(standings, conf.short).filter(e => NBA_DIVISIONS[e.team.abbreviation] === div).sort(byPct)} />
             ))}
           </div>
         </div>
       ))}
       {view === 'league' && (
-        <StandingsTable title="National Basketball Association" accent={BRAND}
+        <StandingsTable title="National Basketball Association" accent={BRAND} onTeamClick={onTeamClick}
           entries={[...confEntries(standings, 'East'), ...confEntries(standings, 'West')].sort(byPct)} />
       )}
       <p style={{ fontSize: 11, color: 'var(--text4)' }}>
         {view === 'conference' ? 'Solid green line: top 6 qualify for the playoffs. Dashed red line: seeds 7–10 go to the play-in tournament. ' : ''}
-        GB is games behind the conference leader.
+        GB is games behind the conference leader. Click a team for its roster and stats.
       </p>
     </div>
   );
 }
 
 // ─── Teams ──────────────────────────────────────────────────────────────────
-function TeamsGrid({ teams, standings }) {
+function TeamsGrid({ teams, standings, onSelect }) {
   if (!teams) return <p style={S.empty}>Loading teams...</p>;
   const entryById = {};
   (standings ?? []).forEach(c => (c.standings?.entries ?? []).forEach(e => { entryById[e.team.id] = e; }));
@@ -497,13 +497,14 @@ function TeamsGrid({ teams, standings }) {
                 {(byDiv[div] ?? []).sort((a, b) => byPct(entryById[a.id], entryById[b.id])).map((team, i, arr) => {
                   const e = entryById[team.id];
                   return (
-                    <div key={team.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 16px', borderBottom: i < arr.length - 1 ? `1px solid ${LINE}` : 'none', boxShadow: `inset 4px 0 0 #${team.color || '1d428a'}` }}>
+                    <div key={team.id} onClick={() => onSelect(team.id)} {...rowHover} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 16px', borderBottom: i < arr.length - 1 ? `1px solid ${LINE}` : 'none', boxShadow: `inset 4px 0 0 #${team.color || '1d428a'}`, cursor: 'pointer' }}>
                       <img src={logoFor(team)} style={{ width: 38, height: 38, objectFit: 'contain', flexShrink: 0 }} alt="" />
                       <div style={{ minWidth: 0, flex: 1 }}>
                         <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--text)', ...ellipsis }}>{team.displayName}</div>
                         <div style={{ fontSize: 11, color: 'var(--text4)' }}>{e ? `${statText(e, 'total')} · ${statText(e, 'winpercent')}` : team.abbreviation}</div>
                       </div>
                       {e && <span style={{ fontFamily: DISPLAY, fontSize: 16, fontWeight: 700, color: signColor(statText(e, 'streak')) ?? 'var(--text3)' }}>{statText(e, 'streak')}</span>}
+                      <ChevronRight size={14} color="var(--text4)" />
                     </div>
                   );
                 })}
@@ -512,6 +513,337 @@ function TeamsGrid({ teams, standings }) {
           </div>
         </div>
       ))}
+    </div>
+  );
+}
+
+// ─── Team page ──────────────────────────────────────────────────────────────
+const ATHLETES = '/apis/common/v3/sports/basketball/nba/athletes';
+const ordinal = (n) => { const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
+
+// Schedule events carry status and scores in a slightly different shape than
+// the scoreboard; normalise them so the game views can share one format.
+const normScheduleEvent = (e) => ({
+  ...e,
+  status: e.status ?? e.competitions?.[0]?.status,
+  competitions: (e.competitions ?? []).map(c => ({
+    ...c,
+    competitors: (c.competitors ?? []).map(t => ({ ...t, score: t.score?.displayValue ?? t.score })),
+  })),
+});
+
+// A player's season-by-season averages (and the current season's row for one team).
+// Shape: { labels, rows: [{ season, teamId, stats }], career }.
+function parseAthleteStats(d) {
+  const avg = d?.categories?.find(c => c.name === 'averages');
+  if (!avg) return null;
+  const teamAbbr = Object.fromEntries(Object.values(d.teams ?? {}).map(t => [t.id, t.abbreviation]));
+  return {
+    labels: avg.labels ?? [],
+    rows: (avg.statistics ?? []).map(s => ({ season: s.season?.displayName, year: s.season?.year, teamId: s.teamId, // A row with no team is the combined line for a season split across teams.
+    team: s.teamId ? (teamAbbr[s.teamId] ?? '') : 'Total', stats: s.stats ?? [] })),
+    career: avg.totals ?? null,
+  };
+}
+
+const PLAYER_STAT_COLS = ['GP', 'MIN', 'PTS', 'REB', 'AST', 'STL', 'BLK', 'TO', 'FG%', '3P%', 'FT%'];
+
+function TeamDetail({ teamId, teams, standings, onBack, onGameClick, onPlayerClick }) {
+  const [tab, setTab] = useState('roster');
+  const [roster, setRoster] = useState(null);
+  const [teamStats, setTeamStats] = useState(null);
+  const [schedule, setSchedule] = useState(null);
+  const [playerStats, setPlayerStats] = useState({});
+  const team = teams?.find(t => t.team.id === teamId)?.team;
+  const entry = (standings ?? []).flatMap(c => c.standings?.entries ?? []).find(e => e.team.id === teamId);
+  const conf = CONFERENCES.find(c => c.divisions.includes(NBA_DIVISIONS[team?.abbreviation]));
+
+  useEffect(() => {
+    let cancelled = false;
+    setRoster(null); setTeamStats(null); setSchedule(null); setPlayerStats({});
+    espnFetch(`${NBA}/teams/${teamId}/roster`).then(d => { if (!cancelled) setRoster(d); }).catch(() => { if (!cancelled) setRoster({}); });
+    espnFetch(`${NBA}/teams/${teamId}/statistics`).then(d => { if (!cancelled) setTeamStats(d.results?.stats?.categories ?? []); }).catch(() => { if (!cancelled) setTeamStats([]); });
+    espnFetch(`${NBA}/teams/${teamId}/schedule`).then(d => { if (!cancelled) setSchedule((d.events ?? []).map(normScheduleEvent)); }).catch(() => { if (!cancelled) setSchedule([]); });
+    return () => { cancelled = true; };
+  }, [teamId]);
+
+  // Per-player averages: one small request per rostered player, loaded the
+  // first time the stats tab is opened. Rows fill in as each one arrives.
+  const athletes = useMemo(() => roster?.athletes ?? [], [roster]);
+  const wantStats = tab === 'stats';
+  useEffect(() => {
+    if (!wantStats || athletes.length === 0) return;
+    let cancelled = false;
+    athletes.forEach(a => {
+      espnFetch(`${ATHLETES}/${a.id}/stats`)
+        .then(d => parseAthleteStats(d))
+        .catch(() => null)
+        .then(parsed => { if (!cancelled) setPlayerStats(prev => ({ ...prev, [a.id]: parsed ?? false })); });
+    });
+    return () => { cancelled = true; };
+  }, [wantStats, athletes]);
+
+  const accent = team?.color ? `#${team.color}` : ACCENT;
+  const teamStat = (name) => (teamStats ?? []).flatMap(c => c.stats ?? []).find(s => s.name === name)?.displayValue ?? '—';
+  const seed = Number(statOf(entry, 'playoffseed')?.value);
+
+  return (
+    <div>
+      <button onClick={onBack} style={{ padding: '6px 13px', background: 'var(--surface)', border: `1px solid ${LINE2}`, borderRadius: RADIUS.pill, color: INK, cursor: 'pointer', fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 5, marginBottom: 12 }}>
+        <ChevronLeft size={14} /> All teams
+      </button>
+      <div style={{ ...S.card, marginBottom: 14 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 20, padding: '24px 26px', flexWrap: 'wrap', background: BRAND_PANEL, color: '#fff', boxShadow: `inset 0 -4px 0 ${accent}` }}>
+          <div style={S.logoDisc(96)}><img src={logoFor(team)} style={{ width: 70, height: 70, objectFit: 'contain' }} alt="" /></div>
+          <div style={{ flex: 1, minWidth: 200 }}>
+            <div style={{ fontFamily: DISPLAY, fontSize: 44, fontWeight: 800, lineHeight: 1, letterSpacing: '0.02em', textTransform: 'uppercase' }}>{team?.displayName ?? 'Team'}</div>
+            <div style={{ ...S.eyebrow, fontSize: 11, color: 'rgba(255,255,255,0.7)', marginTop: 7 }}>
+              {[NBA_DIVISIONS[team?.abbreviation] && `${NBA_DIVISIONS[team.abbreviation]} Division`, conf?.name].filter(Boolean).join(' · ')}
+              {roster?.coach?.[0] && ` · Coach ${roster.coach[0].firstName} ${roster.coach[0].lastName}`}
+            </div>
+          </div>
+          {entry && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(72px, 1fr))', gap: 8 }}>
+              <HeroTile label="Record" value={statText(entry, 'total')} />
+              <HeroTile label={`${conf?.short ?? 'Conf'} seed`} value={seed ? ordinal(seed) : '—'} />
+              <HeroTile label="Pts / opp" value={`${statText(entry, 'avgpointsfor')}`} sub={statText(entry, 'avgpointsagainst')} />
+              <HeroTile label="Streak" value={statText(entry, 'streak')} />
+            </div>
+          )}
+        </div>
+        <TabBar tabs={[['roster', <><Users size={14} /> Roster</>], ['stats', <><BarChart3 size={14} /> Player Stats</>], ['team', <><Trophy size={14} /> Team Stats</>], ['schedule', <><Calendar size={14} /> Schedule</>]]} active={tab} onChange={setTab} />
+        <div style={{ padding: '16px 18px 18px' }}>
+          {tab === 'roster' && <RosterGrid roster={roster} onPlayerClick={onPlayerClick} />}
+          {tab === 'stats' && <TeamPlayerStats athletes={athletes} playerStats={playerStats} teamId={teamId} loadingRoster={!roster} onPlayerClick={onPlayerClick} />}
+          {tab === 'team' && (!teamStats ? <p style={S.empty}>Loading team stats...</p> : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 10 }}>
+              {[['avgPoints', 'Points'], ['avgRebounds', 'Rebounds'], ['avgAssists', 'Assists'], ['avgSteals', 'Steals'], ['avgBlocks', 'Blocks'], ['avgTurnovers', 'Turnovers'],
+                ['fieldGoalPct', 'Field Goal %'], ['threePointPct', '3-Point %'], ['freeThrowPct', 'Free Throw %'], ['avgThreePointFieldGoalsMade', '3-Pointers Made'], ['avgOffensiveRebounds', 'Off. Rebounds'], ['assistTurnoverRatio', 'Ast / TO']]
+                .map(([name, label]) => (
+                  <div key={name} style={{ border: `1px solid ${LINE}`, borderRadius: RADIUS.md, padding: '12px 14px', background: 'var(--surface2)' }}>
+                    <div style={S.eyebrow}>{label}</div>
+                    <div style={{ fontFamily: DISPLAY, fontSize: 34, fontWeight: 700, lineHeight: 1, marginTop: 6, color: 'var(--text)' }}>{teamStat(name)}{name.endsWith('Pct') && teamStat(name) !== '—' ? '%' : ''}</div>
+                  </div>
+                ))}
+              <p style={{ gridColumn: '1 / -1', fontSize: 11, color: 'var(--text4)', margin: '2px 0 0' }}>Per game, this season.</p>
+            </div>
+          ))}
+          {tab === 'schedule' && <TeamSchedule schedule={schedule} teamId={teamId} onGameClick={onGameClick} />}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function HeroTile({ label, value, sub }) {
+  return (
+    <div style={{ background: 'rgba(255,255,255,0.10)', border: '1px solid rgba(255,255,255,0.14)', borderRadius: RADIUS.md, padding: '9px 10px 8px', textAlign: 'center', minWidth: 0 }}>
+      <div style={{ fontFamily: DISPLAY, fontSize: 26, fontWeight: 700, lineHeight: 1, color: '#fff' }}>
+        {value}{sub && <span style={{ fontSize: 16, opacity: 0.6 }}> / {sub}</span>}
+      </div>
+      <div style={{ ...S.eyebrow, fontSize: 9, marginTop: 4, color: 'rgba(255,255,255,0.65)' }}>{label}</div>
+    </div>
+  );
+}
+
+function RosterGrid({ roster, onPlayerClick }) {
+  if (!roster) return <p style={S.empty}>Loading roster...</p>;
+  const athletes = roster.athletes ?? [];
+  if (athletes.length === 0) return <p style={S.empty}>No roster listed.</p>;
+  const groups = [['Guards', 'G'], ['Forwards', 'F'], ['Centers', 'C']].map(([label, pos]) => [label, athletes.filter(a => (a.position?.abbreviation ?? '').startsWith(pos))]);
+  const placed = new Set(groups.flatMap(([, list]) => list.map(a => a.id)));
+  const other = athletes.filter(a => !placed.has(a.id));
+  return (
+    <div>
+      {[...groups, ['Other', other]].filter(([, list]) => list.length > 0).map(([label, list]) => (
+        <div key={label} style={{ marginBottom: 16 }}>
+          <div style={{ ...sectionHeading, borderBottom: 'none', padding: 0 }}>{label}</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 250px), 1fr))', gap: 8 }}>
+            {list.sort((a, b) => Number(a.jersey ?? 99) - Number(b.jersey ?? 99)).map(a => {
+              const hurt = a.injuries?.[0];
+              return (
+                <button key={a.id} onClick={() => onPlayerClick(a)} className="lift" style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '9px 10px', border: `1px solid ${LINE}`, borderRadius: RADIUS.md, background: 'var(--surface)', cursor: 'pointer', textAlign: 'left', font: 'inherit', color: 'inherit' }}>
+                  <Headshot src={a.headshot?.href} size={46} />
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: INK, ...ellipsis }}>
+                      <span style={{ fontFamily: DISPLAY, fontSize: 15, color: ACCENT, marginRight: 6 }}>#{a.jersey ?? '—'}</span>{a.displayName}
+                    </div>
+                    <div style={{ fontSize: 11, color: 'var(--text3)', ...ellipsis }}>
+                      {[a.position?.abbreviation, a.displayHeight, a.displayWeight, a.age && `${a.age} yrs`].filter(Boolean).join(' · ')}
+                    </div>
+                    <div style={{ fontSize: 11, color: 'var(--text4)', ...ellipsis }}>
+                      {a.experience?.years ? `${a.experience.years} yr${a.experience.years === 1 ? '' : 's'} exp` : 'Rookie'}{a.college?.name ? ` · ${a.college.name}` : ''}
+                    </div>
+                  </div>
+                  {hurt && <span title={hurt.status} style={{ fontFamily: DISPLAY, fontSize: 12, fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase', color: '#fff', background: LIVE, padding: '2px 7px', borderRadius: RADIUS.pill, flexShrink: 0 }}>{hurt.status === 'Out' ? 'Out' : 'Inj'}</span>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+      <p style={{ fontSize: 11, color: 'var(--text4)', margin: 0 }}>Click a player for their career averages.</p>
+    </div>
+  );
+}
+
+function TeamPlayerStats({ athletes, playerStats, teamId, loadingRoster, onPlayerClick }) {
+  if (loadingRoster) return <p style={S.empty}>Loading roster...</p>;
+  const loaded = athletes.filter(a => a.id in playerStats).length;
+  // The current season's row for this team (a traded player has one per team).
+  const rows = athletes.map(a => {
+    const p = playerStats[a.id];
+    if (!p) return { a, stats: null };
+    const latestYear = Math.max(...p.rows.map(r => r.year ?? 0));
+    const row = p.rows.find(r => r.year === latestYear && r.teamId === teamId) ?? null;
+    const at = (label) => row?.stats?.[p.labels.indexOf(label)];
+    return { a, stats: row ? { GP: at('GP'), MIN: at('MIN'), PTS: at('PTS'), REB: at('REB'), AST: at('AST'), STL: at('STL'), BLK: at('BLK'), TO: at('TO'), 'FG%': at('FG%'), '3P%': at('3P%'), 'FT%': at('FT%') } : null };
+  });
+  const withStats = rows.filter(r => r.stats).sort((x, y) => Number(y.stats.PTS) - Number(x.stats.PTS));
+  const without = rows.filter(r => !r.stats && r.a.id in playerStats);
+  return (
+    <div>
+      {loaded < athletes.length && <p style={{ fontSize: 12, color: 'var(--text4)', margin: '0 0 8px' }}>Loading player stats... ({loaded} of {athletes.length})</p>}
+      <div style={{ overflowX: 'auto' }}>
+        <table style={{ borderCollapse: 'collapse', width: '100%' }}>
+          <thead>
+            <tr style={{ background: 'var(--surface2)' }}>
+              <th style={{ ...S.th, textAlign: 'left' }}>Player</th>
+              {PLAYER_STAT_COLS.map(l => <th key={l} style={{ ...S.th, ...(l === 'PTS' ? { background: 'var(--accent-soft)', color: 'var(--text)' } : null) }}>{l}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {withStats.map(({ a, stats }) => (
+              <tr key={a.id} style={{ borderTop: `1px solid ${LINE}`, cursor: 'pointer' }} onClick={() => onPlayerClick(a)} {...rowHover}>
+                <td style={{ ...S.td, textAlign: 'left', fontWeight: 600, color: 'var(--text)' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                    <Headshot src={a.headshot?.href} size={26} />{a.displayName}
+                    <span style={{ color: 'var(--text4)', fontSize: 10 }}>{a.position?.abbreviation}</span>
+                  </span>
+                </td>
+                {PLAYER_STAT_COLS.map(l => <td key={l} style={{ ...S.td, ...(l === 'PTS' ? { fontWeight: 800, color: 'var(--text)', background: 'var(--accent-soft)' } : null) }}>{stats[l] ?? '—'}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {withStats.length === 0 && loaded === athletes.length && <p style={S.empty}>No stats yet this season.</p>}
+      {without.length > 0 && <p style={{ fontSize: 11, color: 'var(--text4)' }}>No games yet this season: {without.map(r => r.a.displayName).join(', ')}.</p>}
+      <p style={{ fontSize: 11, color: 'var(--text4)', margin: '6px 0 0' }}>Per-game averages with this team, this season. Click a player for their career averages.</p>
+    </div>
+  );
+}
+
+function TeamSchedule({ schedule, teamId, onGameClick }) {
+  if (!schedule) return <p style={S.empty}>Loading schedule...</p>;
+  if (schedule.length === 0) return <p style={S.empty}>No schedule found.</p>;
+  return (
+    <div>
+      {schedule.map(e => {
+        const { home, away, completed, live } = gameParts(e);
+        const us = home?.team?.id === teamId ? home : away;
+        const opp = us === home ? away : home;
+        const won = completed && Number(us?.score) > Number(opp?.score);
+        return (
+          <div key={e.id} onClick={() => onGameClick(e)} {...rowHover}
+            style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 6px', borderBottom: `1px solid ${LINE}`, cursor: 'pointer', fontSize: 12 }}>
+            <span style={{ width: 96, color: 'var(--text3)', flexShrink: 0 }}>{new Date(e.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</span>
+            <span style={{ color: 'var(--text4)', width: 18 }}>{us === home ? 'vs' : '@'}</span>
+            <img src={logoFor(opp?.team)} style={{ width: 22, height: 22, objectFit: 'contain' }} alt="" />
+            <span style={{ fontWeight: 700, color: INK, flex: 1, ...ellipsis }}>{opp?.team?.displayName}</span>
+            {completed
+              ? <span style={{ fontFamily: DISPLAY, fontSize: 16, fontWeight: 700, color: won ? WIN : LIVE }}>{won ? 'W' : 'L'} {us?.score}–{opp?.score}{/OT/.test(e.status?.type?.detail ?? '') ? ` ${e.status.type.detail.replace(/^Final\/?/, '')}` : ''}</span>
+              : <StatusBadge live={live} text={gameStatusText(e)} />}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// Player card: bio from the roster entry plus season-by-season averages.
+function PlayerModal({ player, onClose }) {
+  const [stats, setStats] = useState(undefined);
+  useEffect(() => {
+    let cancelled = false;
+    setStats(undefined);
+    espnFetch(`${ATHLETES}/${player.id}/stats`).then(d => { if (!cancelled) setStats(parseAthleteStats(d)); }).catch(() => { if (!cancelled) setStats(null); });
+    return () => { cancelled = true; };
+  }, [player.id]);
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const cols = stats?.labels ?? [];
+  const latest = stats?.rows?.[stats.rows.length - 1];
+  const tiles = ['PTS', 'REB', 'AST', 'STL', 'BLK', 'FG%'];
+  return (
+    <div style={{ ...S.overlay, zIndex: 120 }} onClick={onClose}>
+      <div className="fade-up" style={{ ...S.modal, maxWidth: 760 }} onClick={e => e.stopPropagation()}>
+        <div style={{ position: 'relative', background: BRAND_PANEL, color: '#fff', padding: '22px 22px 18px' }}>
+          <button style={{ ...S.modalClose, position: 'absolute', top: 12, right: 12 }} onClick={onClose} aria-label="Close"><X size={14} /></button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+            <Headshot src={player.headshot?.href} size={104} style={{ border: '3px solid #fff', background: '#dfe7f1', boxShadow: '0 8px 24px rgba(0,0,0,0.35)' }} />
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 12, fontWeight: 700, opacity: 0.8 }}>#{player.jersey ?? '—'} · {player.position?.displayName ?? player.position?.abbreviation}</div>
+              <div style={{ fontFamily: DISPLAY, fontSize: 40, fontWeight: 800, lineHeight: 1, letterSpacing: '0.02em', textTransform: 'uppercase', margin: '3px 0 4px' }}>{player.displayName}</div>
+              <div style={{ fontSize: 12, opacity: 0.85 }}>
+                {[player.displayHeight, player.displayWeight, player.age && `Age ${player.age}`, player.birthPlace?.city && `From ${[player.birthPlace.city, player.birthPlace.state ?? player.birthPlace.country].filter(Boolean).join(', ')}`].filter(Boolean).join(' · ')}
+              </div>
+              <div style={{ fontSize: 11, opacity: 0.7, marginTop: 2 }}>
+                {player.experience?.years ? `${player.experience.years} yr${player.experience.years === 1 ? '' : 's'} in the NBA` : 'Rookie'}{player.college?.name ? ` · ${player.college.name}` : ''}
+              </div>
+            </div>
+          </div>
+        </div>
+        <div style={{ padding: '18px 20px 20px', maxHeight: '62vh', overflowY: 'auto' }}>
+          {stats === undefined && <p style={S.empty}>Loading stats...</p>}
+          {stats === null && <p style={S.empty}>No NBA stats for this player yet.</p>}
+          {stats && latest && (
+            <>
+              <div style={sectionHeading}>{latest.season} Averages</div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(80px, 1fr))', gap: 8, marginBottom: 18 }}>
+                {tiles.map(l => (
+                  <div key={l} style={{ background: 'var(--surface2)', border: `1px solid ${LINE}`, borderRadius: RADIUS.md, padding: '9px 10px 8px', textAlign: 'center' }}>
+                    <div style={{ fontFamily: DISPLAY, fontSize: 28, fontWeight: 700, lineHeight: 1, color: l === 'PTS' ? ACCENT : 'var(--text)' }}>{latest.stats[cols.indexOf(l)] ?? '—'}</div>
+                    <div style={{ ...S.eyebrow, fontSize: 9, marginTop: 4 }}>{l}</div>
+                  </div>
+                ))}
+              </div>
+              <div style={sectionHeading}>Season by Season</div>
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ borderCollapse: 'collapse', width: '100%' }}>
+                  <thead>
+                    <tr style={{ background: 'var(--surface2)' }}>
+                      <th style={{ ...S.th, textAlign: 'left' }}>Season</th>
+                      <th style={{ ...S.th, textAlign: 'left' }}>Team</th>
+                      {cols.map(l => <th key={l} style={S.th}>{l}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[...stats.rows].reverse().map((r, i) => (
+                      <tr key={i} style={{ borderTop: `1px solid ${LINE}` }}>
+                        <td style={{ ...S.td, textAlign: 'left', fontWeight: 600, color: 'var(--text)' }}>{r.season}</td>
+                        <td style={{ ...S.td, textAlign: 'left' }}>{r.team}</td>
+                        {r.stats.map((s, si) => <td key={si} style={{ ...S.td, ...(cols[si] === 'PTS' ? { fontWeight: 800, color: 'var(--text)' } : null) }}>{s}</td>)}
+                      </tr>
+                    ))}
+                    {stats.career && (
+                      <tr style={{ borderTop: `2px solid ${LINE2}`, background: 'var(--surface2)' }}>
+                        <td style={{ ...S.td, textAlign: 'left', fontWeight: 800, color: 'var(--text)' }}>Career</td>
+                        <td style={S.td} />
+                        {stats.career.map((s, si) => <td key={si} style={{ ...S.td, fontWeight: 700, color: 'var(--text)' }}>{s}</td>)}
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -637,7 +969,7 @@ function SpotlightLeader({ label, row }) {
 }
 
 // Compact conference table for the home page.
-function MiniConference({ title, accent, entries }) {
+function MiniConference({ title, accent, entries, onTeamClick }) {
   const th = { ...S.th, padding: '4px 5px' };
   const td = { ...S.td, padding: '4px 5px' };
   return (
@@ -656,7 +988,7 @@ function MiniConference({ title, accent, entries }) {
         </thead>
         <tbody>
           {entries.map((e, i) => (
-            <tr key={e.team.id} {...rowHover} style={{ borderTop: i === 6 ? `2px solid ${WIN}` : i === 10 ? `2px dashed ${LIVE}` : `1px solid ${LINE}` }}>
+            <tr key={e.team.id} {...rowHover} onClick={() => onTeamClick(e.team.id)} style={{ cursor: 'pointer', borderTop: i === 6 ? `2px solid ${WIN}` : i === 10 ? `2px dashed ${LIVE}` : `1px solid ${LINE}` }}>
               <td style={{ ...td, color: 'var(--text4)' }}>{i + 1}</td>
               <td style={{ ...td, textAlign: 'left', fontWeight: 700, color: 'var(--text)' }}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
@@ -675,7 +1007,7 @@ function MiniConference({ title, accent, entries }) {
   );
 }
 
-function HomePage({ standings, games, dateStr, leaders, onGameClick }) {
+function HomePage({ standings, games, dateStr, leaders, onGameClick, onTeamClick }) {
   const todayQuote = useMemo(() => quoteOfTheDay(), []);
   const featured = HOME_LEADER_CATS.map(cat => ({ cat, row: leaders?.[cat]?.[0] })).filter(f => f.row);
   return (
@@ -702,7 +1034,7 @@ function HomePage({ standings, games, dateStr, leaders, onGameClick }) {
           {!standings && <div style={S.card}><p style={S.empty}>Loading standings...</p></div>}
           {standings && (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 10, alignItems: 'start' }}>
-              {CONFERENCES.map((conf, ci) => <MiniConference key={conf.short} title={conf.short} accent={ci === 0 ? ACCENT : BRAND} entries={confEntries(standings, conf.short)} />)}
+              {CONFERENCES.map((conf, ci) => <MiniConference key={conf.short} title={conf.short} accent={ci === 0 ? ACCENT : BRAND} entries={confEntries(standings, conf.short)} onTeamClick={onTeamClick} />)}
             </div>
           )}
           {standings && <p style={{ fontSize: 11, color: 'var(--text4)', marginTop: 8 }}>Top 6 make the playoffs; 7–10 go to the play-in.</p>}
@@ -962,9 +1294,21 @@ function MatchupHeader({ event, onClose }) {
   );
 }
 
-function GameModal({ event, onClose }) {
+function withSummaryHeader(event, summary) {
+  const header = summary?.header?.competitions?.[0]?.competitors;
+  if (!header) return event;
+  const fill = (c) => {
+    const h = header.find(x => x.id === c.id || x.team?.id === c.team?.id);
+    if (!h) return c;
+    return { ...c, linescores: c.linescores?.length ? c.linescores : h.linescores, records: c.records?.length ? c.records : h.record };
+  };
+  return { ...event, competitions: event.competitions.map((comp, i) => (i === 0 ? { ...comp, competitors: comp.competitors.map(fill) } : comp)) };
+}
+
+function GameModal({ event: baseEvent, onClose }) {
   const [summary, setSummary] = useState(null);
   const [loaded, setLoaded] = useState(false);
+  const event = withSummaryHeader(baseEvent, summary);
   const { home, away, live, started } = gameParts(event);
   const [tab, setTab] = useState(started ? 'summary' : 'info');
 
@@ -1026,14 +1370,17 @@ export default function App() {
   const [games, setGames] = useState(null);
   const [standings, setStandings] = useState(null);
   const [teams, setTeams] = useState(null);
-  const [selectedGameId, setSelectedGameId] = useState(null);
+  const [openedGame, setOpenedGame] = useState(null);
+  const [selectedTeam, setSelectedTeam] = useState(null);
+  const [selectedPlayer, setSelectedPlayer] = useState(null);
   const [lastRefresh, setLastRefresh] = useState(null);
   const [error, setError] = useState(null);
   const [search, setSearch] = useState('');
   const leaders = useLeaders();
-  // Derived (not a snapshot) so the modal's header score/status stays in
+  // Prefer the scoreboard's copy so the modal's header score/status stays in
   // sync as `games` gets silently refreshed by the poll.
-  const selectedGame = games?.find(g => g.id === selectedGameId) ?? null;
+  const selectedGame = openedGame ? (games?.find(g => g.id === openedGame.id) ?? openedGame) : null;
+  const openTeam = (id) => { setSelectedTeam(id); setMainTab('teams'); window.scrollTo(0, 0); };
 
   // Layout effect so the first paint already has its colours.
   useLayoutEffect(() => {
@@ -1130,7 +1477,7 @@ export default function App() {
           </header>
           <nav className="no-scrollbar" aria-label="Sections" style={{ display: 'flex', gap: 2, overflowX: 'auto' }}>
             {tabs.map(([id, label]) => (
-              <button key={id} className="nav-tab" aria-current={mainTab === id ? 'page' : undefined} onClick={() => setMainTab(id)}>{label}</button>
+              <button key={id} className="nav-tab" aria-current={mainTab === id ? 'page' : undefined} onClick={() => { setMainTab(id); if (id === 'teams') setSelectedTeam(null); }}>{label}</button>
             ))}
           </nav>
         </div>
@@ -1138,7 +1485,7 @@ export default function App() {
 
       <div style={S.body}>
         {mainTab === 'home' && (
-          <HomePage standings={standings} games={games} dateStr={selectedDate} leaders={leaders} onGameClick={(e) => setSelectedGameId(e.id)} />
+          <HomePage standings={standings} games={games} dateStr={selectedDate} leaders={leaders} onGameClick={setOpenedGame} onTeamClick={openTeam} />
         )}
         {mainTab === 'games' && (
           <>
@@ -1150,22 +1497,25 @@ export default function App() {
             {error && <p style={{ textAlign: 'center', color: LIVE, padding: 24 }}>{error}</p>}
             {games && !error && filteredGames.length === 0 && <p style={{ ...S.empty, padding: '60px 0' }}>No games scheduled.</p>}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 320px), 1fr))', gap: 12 }}>
-              {filteredGames.map(event => <GameCard key={event.id} event={event} onClick={() => setSelectedGameId(event.id)} />)}
+              {filteredGames.map(event => <GameCard key={event.id} event={event} onClick={() => setOpenedGame(event)} />)}
             </div>
           </>
         )}
-        {mainTab === 'standings' && <StandingsPage standings={standings} />}
-        {mainTab === 'teams' && (
-          <div>
-            <div style={S.bodyHeader}><h2 style={S.sectionTitle}>Teams</h2></div>
-            <TeamsGrid teams={teams} standings={standings} />
-          </div>
-        )}
+        {mainTab === 'standings' && <StandingsPage standings={standings} onTeamClick={openTeam} />}
+        {mainTab === 'teams' && (selectedTeam
+          ? <TeamDetail teamId={selectedTeam} teams={teams} standings={standings} onBack={() => setSelectedTeam(null)} onGameClick={setOpenedGame} onPlayerClick={setSelectedPlayer} />
+          : (
+            <div>
+              <div style={S.bodyHeader}><h2 style={S.sectionTitle}>Teams</h2></div>
+              <TeamsGrid teams={teams} standings={standings} onSelect={openTeam} />
+            </div>
+          ))}
         {mainTab === 'leaders' && <LeadersPage leaders={leaders} />}
         <p style={{ textAlign: 'center', fontSize: 11, color: 'var(--text4)', margin: '36px 0 6px' }}>Data from ESPN · papanba</p>
       </div>
 
-      {selectedGame && <GameModal event={selectedGame} onClose={() => setSelectedGameId(null)} />}
+      {selectedGame && <GameModal event={selectedGame} onClose={() => setOpenedGame(null)} />}
+      {selectedPlayer && <PlayerModal player={selectedPlayer} onClose={() => setSelectedPlayer(null)} />}
     </div>
   );
 }
