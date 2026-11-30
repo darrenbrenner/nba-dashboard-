@@ -68,6 +68,7 @@ const GLOBAL_CSS = `
 
   .lift { transition: box-shadow 0.18s, transform 0.18s, border-color 0.18s; }
   .lift:hover { box-shadow: 0 2px 4px rgba(11,20,36,0.05), 0 12px 28px rgba(11,20,36,0.10) !important; transform: translateY(-2px); border-color: var(--border2) !important; }
+  tr:hover .team-link { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
 
   .nav-tab {
     display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0; cursor: pointer;
@@ -419,7 +420,7 @@ function StandingsTable({ title, accent, entries, rankOf, lines = {}, note, onTe
                 <td style={{ ...S.td, textAlign: 'left', fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
                     <img src={logoFor(e.team)} style={{ width: 24, height: 24, objectFit: 'contain' }} alt="" />
-                    {e.team.displayName}
+                    <span className={onTeamClick ? 'team-link' : undefined}>{e.team.displayName}</span>
                   </span>
                 </td>
                 {STANDINGS_COLS.map(([l, key, bold, toned]) => {
@@ -992,7 +993,7 @@ function MiniConference({ title, accent, entries, onTeamClick }) {
               <td style={{ ...td, color: 'var(--text4)' }}>{i + 1}</td>
               <td style={{ ...td, textAlign: 'left', fontWeight: 700, color: 'var(--text)' }}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-                  <img src={logoFor(e.team)} style={{ width: 18, height: 18, objectFit: 'contain' }} alt="" />{e.team.abbreviation}
+                  <img src={logoFor(e.team)} style={{ width: 18, height: 18, objectFit: 'contain' }} alt="" /><span className="team-link">{e.team.abbreviation}</span>
                 </span>
               </td>
               <td style={{ ...td, fontWeight: 800, color: 'var(--text)' }}>{statText(e, 'wins')}</td>
